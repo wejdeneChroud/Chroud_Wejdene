@@ -79,6 +79,7 @@ pipeline {
                     export SPRING_DATASOURCE_PASSWORD=root
 
                     mvn -B test
+                    mvn -B jacoco:report
                 '''
             }
         }
