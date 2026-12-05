@@ -58,8 +58,11 @@ pipeline {
                         exit 1
                     fi
 
-                    mvn clean package \
-                        -Dspring.datasource.url='jdbc:mysql://localhost:3307/test_db?createDatabaseIfNotExist=true'
+                    export SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3307/test_db?createDatabaseIfNotExist=true'
+                    export SPRING_DATASOURCE_USERNAME=root
+                    export SPRING_DATASOURCE_PASSWORD=root
+
+                    mvn clean package
                 '''
             }
 
