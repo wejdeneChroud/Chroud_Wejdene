@@ -82,7 +82,7 @@ pipeline {
             steps {
                 withSonarQubeEnv('SonarQube') {
                     sh '''
-                        mvn -B sonar:sonar \
+                        mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
                             -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
                             -Dsonar.token="$SONAR_AUTH_TOKEN"
                     '''
