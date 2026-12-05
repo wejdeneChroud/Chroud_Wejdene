@@ -70,7 +70,7 @@ pipeline {
                     export SPRING_DATASOURCE_USERNAME=root
                     export SPRING_DATASOURCE_PASSWORD=root
 
-                    mvn -B test
+                    mvn -B verify
                 '''
             }
 
@@ -87,7 +87,8 @@ pipeline {
                     sh '''
                         mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
                             -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-                            -Dsonar.token="$SONAR_AUTH_TOKEN"
+                            -Dsonar.token="$SONAR_AUTH_TOKEN" \
+                            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
                     '''
                 }
             }
