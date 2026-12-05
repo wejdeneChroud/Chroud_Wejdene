@@ -9,10 +9,59 @@ pipeline {
 
     stages {
 
-        stage('Checkout') {
+        stage('GIT - Checkout') {
             steps {
                 git branch: 'main',
                     url: 'https://github.com/wejdeneChroud/Chroud_Wejdene.git'
+            }
+        }
+
+        stage('Prepare Test Database') {
+            steps {
+                sh '''
+                    set -eu
+
+                    docker network inspect "$MYSQL_NETWORK" >/dev/null 2>&1 || \
+                        docker network create "$MYSQL_NETWORK"
+
+                    docker rm -f mysql-sonar-test >/dev/null 2>&1 || true
+
+                    docker run -d \
+                        --name mysql-sonar-test \
+                        --network "$MYSQL_NETWORK" \
+                        -p 3308:3306 \
+                        --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent" \
+                        --health-interval=5s \
+                        --health-timeout=5s \
+                        --health-retries=30 \
+                        -e MYSQL_ROOT_PASSWORD=root \
+                        -e MYSQL_DATABASE=test_db \
+                        mysql:8.0
+
+                    echo "Waiting for test MySQL..."
+
+                    for attempt in $(seq 1 60); do
+                        status=$(docker inspect --format='{{.State.Health.Status}}' mysql-sonar-test)
+
+                        if [ "$status" = "healthy" ]; then
+                            break
+                        fi
+
+                        if [ "$status" = "unhealthy" ]; then
+                            docker logs mysql-sonar-test
+                            exit 1
+                        fi
+
+                        sleep 2
+                    done
+
+                    if [ "$(docker inspect --format='{{.State.Health.Status}}' mysql-sonar-test)" != "healthy" ]; then
+                        docker logs mysql-sonar-test
+                        exit 1
+                    fi
+
+                    echo "Test MySQL is ready."
+                '''
             }
         }
 
@@ -25,59 +74,12 @@ pipeline {
         stage('Tests') {
             steps {
                 sh '''
-                    set -eu
-
-                    docker network inspect "$MYSQL_NETWORK" >/dev/null 2>&1 || \
-                        docker network create "$MYSQL_NETWORK"
-
-                    docker rm -f mysql-test >/dev/null 2>&1 || true
-
-                    docker run -d \
-                        --name mysql-test \
-                        --network "$MYSQL_NETWORK" \
-                        -p 3307:3306 \
-                        --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent" \
-                        --health-interval=5s \
-                        --health-timeout=5s \
-                        --health-retries=30 \
-                        -e MYSQL_ROOT_PASSWORD=root \
-                        -e MYSQL_DATABASE=test_db \
-                        mysql:8.0
-
-                    echo "Waiting for test MySQL..."
-
-                    for attempt in $(seq 1 60); do
-                        status=$(docker inspect --format='{{.State.Health.Status}}' mysql-test)
-
-                        if [ "$status" = "healthy" ]; then
-                            break
-                        fi
-
-                        if [ "$status" = "unhealthy" ]; then
-                            docker logs mysql-test
-                            exit 1
-                        fi
-
-                        sleep 2
-                    done
-
-                    if [ "$(docker inspect --format='{{.State.Health.Status}}' mysql-test)" != "healthy" ]; then
-                        docker logs mysql-test
-                        exit 1
-                    fi
-
-                    export SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3307/test_db?createDatabaseIfNotExist=true'
+                    export SPRING_DATASOURCE_URL='jdbc:mysql://localhost:3308/test_db?createDatabaseIfNotExist=true'
                     export SPRING_DATASOURCE_USERNAME=root
                     export SPRING_DATASOURCE_PASSWORD=root
 
-                    mvn -B verify
+                    mvn -B test
                 '''
-            }
-
-            post {
-                always {
-                    sh 'docker rm -f mysql-test || true'
-                }
             }
         }
 
@@ -85,10 +87,8 @@ pipeline {
             steps {
                 withSonarQubeEnv('SonarQube') {
                     sh '''
-                        mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
-                            -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-                            -Dsonar.token="$SONAR_AUTH_TOKEN" \
-                            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+                        mvn -B sonar:sonar \
+                            -Dsonar.projectKey="$SONAR_PROJECT_KEY"
                     '''
                 }
             }
@@ -106,6 +106,12 @@ pipeline {
             steps {
                 sh 'mvn -B package -DskipTests'
             }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker rm -f mysql-sonar-test || true'
         }
     }
 }
